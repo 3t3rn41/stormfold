@@ -1,5 +1,5 @@
 extends Node
-# Six short, aperiodic sound effects. Each is a filtered noise transient.
+# Nine short, aperiodic sound effects. Each is a filtered noise transient.
 var voices=[]
 var bank={}
 var muted=false

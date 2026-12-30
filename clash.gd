@@ -42,12 +42,15 @@ var round_no=0
 func person(id,x):
 	return {"id":id, "x":x, "y":0, "vy":0,"vx":0,"face":1 if id==0 else -1, "hp":HP, "ribs":RIBS, "dew":0,
 		"act":"IDLE", "t":0,"lock":0,"spent":false,"perfect":false,"cool":0,"regen":0,"chain":0,"chain_end":0,
+		"pace":0, "touch":{}, "brace":{}, "lift":0, "splash":0, "delta":0, "step":false, "trot":0,
+		"feet":[Vector2(x-16*(1 if id==0 else -1),0),Vector2(x+16*(1 if id==0 else -1),0)],
 		"stats":{"damage":0,"tip":0,"arc":0,"flood":0,"catch":0,"cover":0,"break":0,"jump":0,"best":0,"spent":0}}
 
 func _init(tier=0,wave=1,spacing=216):
 	mode=tier
 	round_no=wave
 	team=[person(0,320-(spacing>>1)),person(1,320+(spacing>>1))]
+	for p in team:p["nearby"]={"dx":abs(team[0].x-team[1].x),"height":0,"mode":"IDLE","age":0}
 	plan=(wave-1)*2
 
 func say(who,text):
@@ -161,6 +164,17 @@ func register(e):
 	var foe=team[1-e.src]
 	var m=MOVES[e.move]
 	p.spent=true
+	# The event is expressed in bridge space. Both silhouettes share one contact point.
+	var spacing=absi(p.x-foe.x)
+	var guarded=e.kind!="HIT"
+	var nose=mini(49,roundi(spacing*.47)) if guarded else 12
+	var px=foe.x-nose*e.dir
+	var height=foe.y+51 if guarded else clampi(p.y+54,foe.y+(15 if foe.y>p.y+42 else 26),foe.y+72)
+	e["world_x"]=px
+	e["world_y"]=height
+	e["stamp"]=live
+	p.touch={"k":live,"act":e.move,"kind":e.kind,"age":p.t,"x":px,"y":height}
+	foe.brace={"k":live,"kind":e.kind,"reach":nose,"x":px,"y":height}
 	e["before"]=foe.hp
 	e["shield"]=foe.ribs
 	foe.ribs-=e.wear
@@ -220,16 +234,33 @@ func tick(a,b):
 	for i in 2:pulse[i]=maxi(0,pulse[i]-1)
 	live+=1
 	clock-=1
+	var old_shapes=[]
+	for fighter in team:
+		var prev={}
+		for field in ["id","act","t","x","y","vy","face","lock","touch","brace","lift","delta","pace","perfect"]:
+			prev[field]=fighter[field]
+		prev["feet"]=fighter.feet.duplicate()
+		old_shapes.append(prev)
+	var before=[Vector2i(team[0].x,team[0].y),Vector2i(team[1].x,team[1].y)]
 	var keys=[a,b]
 	for i in 2:
 		accept(team[i],team[1-i],keys[i],keys[i]&~last[i])
 		last[i]=keys[i]
 	for p in team:travel(p)
 	separate()
+	for p in team:
+		advance_pose(p,before[p.id])
+		var other=team[1-p.id]
+		p["nearby"]={"dx":(other.x-p.x)*p.face,"height":other.y-p.y,"mode":other.act,"age":other.t}
 	var pair=[contact(team[0],team[1]),contact(team[1],team[0])]
 	for e in pair:
 		if not e.is_empty():register(e)
-	for p in team:p.t+=1
+	for p in team:
+		var old=old_shapes[p.id]
+		if old.act!=p.act or (old.act=="STAGGER" and p.t==1) or (old.act=="CRACK" and p.t==1):
+			p["source_pose"]=old
+			p["transition"]=live
+		p.t+=1
 	conclude()
 
 # Three CPU profiles. No access to the current player key mask.
@@ -271,3 +302,72 @@ func rival():
 		plan+=1
 		cpu_due=live+(55 if mode==0 else 43) if ai_key==ARC else live+(33 if mode==0 else 24)
 	return ai_key
+
+
+# Pose-only state. The referee never reads it. X is a planted world coordinate,
+# Y is the sole lift. Walking is parameterised by measured distance after collision.
+func advance_pose(p,old):
+	var dx=(p.x-old.x)*p.face
+	p.delta=dx
+	p.lift=maxi(0,p.lift-1)
+	p.splash=maxi(0,p.splash-1)
+	if p.y:
+		p.pace=0
+		p.step=false
+		var flex=clampf(p.y/56.,0.,1.)
+		var glide=clampf((14.-p.vy)/28.,0.,1.)
+		p.feet[0]=Vector2(p.x-p.face*(16+4*flex),flex*(9+6*glide))
+		p.feet[1]=Vector2(p.x+p.face*(16-12*flex),flex*(21-12*glide))
+		return
+	if old.y:
+		p.lift=8
+		p.splash=9
+		p.feet=[Vector2(p.x-p.face*16,0),Vector2(p.x+p.face*16,0)]
+	if p.act=="WALK" and dx!=0:
+		if not p.step:
+			p.pace=0
+			if (p.feet[0].x-p.feet[1].x)*p.face>0:
+				p.feet.reverse()
+		p.step=true
+		p.pace=posmod(p.pace+dx,64)
+		p.trot=6
+		for j in 2:
+			var u=posmod(p.pace+j*32,64)
+			var point=16.-(u-32.) if u>=32 else -16.+64.*smoothstep(0.,32.,float(u))-u
+			var up=0. if u>=32 else 12.*pow(sin(PI*u/32.),1.28)
+			p.feet[j]=Vector2(p.x+p.face*roundi(point),roundi(up))
+		if p.pace%32==0:p.splash=4
+		return
+	p.step=false
+	# Bring the free foot down first. Pin the support foot for the complete transfer.
+	if p.trot>0:
+		var forward=1 if p.feet[1].x*p.face>=p.feet[0].x*p.face else 0
+		var air=0 if p.feet[0].y>p.feet[1].y else 1
+		if p.trot==6:p["settle"]=air
+		var j=p.settle if p.trot>=4 else 1-p.settle
+		var n=1+posmod(p.trot-1,3)
+		var goal=p.x+(16 if forward==j else -16)*p.face
+		p.feet[j]=Vector2(lerpf(p.feet[j].x,goal,1./n),0 if n==1 else maxf(3.,p.feet[j].y*.64))
+		p.trot-=1
+		if p.trot==0 and forward==0:p.feet.reverse()
+		return
+	if (p.feet[0].x-p.feet[1].x)*p.face>0:p.feet.reverse()
+	if p.act in ["ARC","FLOOD"] and not old.y:
+		var big=p.act=="FLOOD"
+		var a=5 if big else 14
+		var shift=32 if big else 8
+		var u=clampf((p.t-a+1)*.25,0.,1.)
+		var reset=smoothstep(a+4.,a+12.,float(p.t))
+		var pre=smoothstep(0.,a-1.,float(p.t)) if big else 0.
+		var shift_back=(1.-reset)*(pre*14.-shift*u)
+		var shift_front=(smoothstep(0.,1.,u)-u)*shift+6*minf(sin(PI*u),1.)
+		p.feet[0]=Vector2(p.x+roundi(-16+shift_back)*p.face,roundi(4*sin(PI*pre)+9*sin(PI*reset)))
+		p.feet[1]=Vector2(p.x+roundi(16+shift_front)*p.face,roundi((11 if big else 7)*sin(PI*u)))
+		if p.t==a+3:p.splash=6
+		return
+	if dx!=0:p.splash=maxi(3,p.splash)
+	for j in 2:
+		var target=p.x+(16 if j else -16)*p.face
+		var start=p.feet[j]
+		var d=absf(target-start.x)
+		p.feet[j]=Vector2(move_toward(start.x,target,absi(dx)+5),move_toward(start.y,0.,3.) if d<6 else 3)

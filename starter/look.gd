@@ -12,9 +12,13 @@ func _ready():
 	queue_redraw()
 func pose(side,frame):
 	var choice=PHASES[demo]
-	var rise=roundi(81*absf(sin(frame*.074))) if choice=="AIR" else 0
-	return {"id":side,"x":176 if side==0 else 464, "y":rise,"face":1 if side==0 else -1,
-		"act":choice,"t":frame%36,"perfect":true}
+	var span=[72,32,20,43,44,36,30,22][demo]
+	var t=posmod(frame,span)
+	var drift=0
+	if choice=="WALK":drift=4*(t if t<=16 else 32-t)-32
+	var rise=maxi(0,int(t*(29-t)/2)) if choice=="AIR" else 0
+	return {"id":side,"x":(176+drift) if side==0 else (464-drift), "y":rise,"face":1 if side==0 else -1,
+		"act":choice,"t":t+1,"perfect":true,"pace":posmod(drift+32,64),"vy":14-t,"lock":22}
 func _input(ev):
 	if ev is InputEventKey and ev.pressed and not ev.echo:
 		if ev.keycode==KEY_SPACE:paused=not paused
@@ -26,7 +30,7 @@ func _input(ev):
 func _physics_process(_delta):
 	if paused:return
 	age+=1
-	if age%2==0:queue_redraw()
+	queue_redraw()
 func plate():
 	paint.world()
 	paint.weather(age)
@@ -38,7 +42,7 @@ func plate():
 		paint.patch(9+i*78,285,73,32,paint.AQUA,i==demo)
 		paint.msg(45+i*78,292,"0"+str(i+1),paint.YOLK,1,1)
 		paint.msg(45+i*78,304,PHASES[i],paint.PAPER,1,1)
-	paint.msg(320,333,"1-8  POSE    SPACE  HOLD    .  STEP    TICK %02d"%(age%36),paint.MIST,1,1)
+	paint.msg(320,333,"1-8  POSE    SPACE  HOLD    .  STEP    TICK %02d"%((pose(0,age).t-1)),paint.MIST,1,1)
 	return paint.board
 func _draw():
 	if DisplayServer.get_name()=="headless":return

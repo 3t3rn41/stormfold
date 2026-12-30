@@ -18,8 +18,9 @@ const PEACH=Color("ffb07a")
 const PINK=Color("ff6679")
 const BERRY=Color("c13e64")
 const YOLK=Color("ffd575")
-var board
+var board:Image
 var printset={}
+var stamps={}
 func _init():
 	for glyph in TYPE:
 		var points=[]
@@ -33,41 +34,49 @@ func blank():
 	board=Image.create(640,360,false,Image.FORMAT_RGBA8)
 	board.fill(NIGHT)
 
-func box(x,y,w,h,c):
+func box(x:float,y:float,w:float,h:float,c:Color) -> void:
 	if w<=0 or h<=0 or x+w<=0 or y+h<=0 or x>=640 or y>=360:return
 	board.fill_rect(Rect2i(roundi(x),roundi(y),roundi(w),roundi(h)),c)
 
-func dot(x,y,c):
+func dot(x:float,y:float,c:Color) -> void:
 	if x>=0 and x<board.get_width() and y>=0 and y<board.get_height():board.set_pixel(x,y,c)
 
-func pen(x,y,x2,y2,c,w=1):
-	var a=roundi(x)
-	var b=roundi(y)
-	var dx=roundi(x2)-a
-	var dy=roundi(y2)-b
+func pen(x:float,y:float,x2:float,y2:float,c:Color,w:int=1) -> void:
+	var a:=roundi(x)
+	var b:=roundi(y)
+	var dx:=roundi(x2)-a
+	var dy:=roundi(y2)-b
 	if dx==0 or dy==0:
 		box(a+mini(0,dx)-(w>>1),b+mini(0,dy)-(w>>1),absi(dx)+w,absi(dy)+w,c)
 		return
-	var n=maxi(1,maxi(absi(dx),absi(dy)))
+	var n:=maxi(1,maxi(absi(dx),absi(dy)))
+	var sx:=dx/float(n)
+	var sy:=dy/float(n)
 	if w==1:
+		var W:=board.get_width()
+		var H:=board.get_height()
 		for i in n+1:
-			dot(a+roundi(dx*i/float(n)),b+roundi(dy*i/float(n)),c)
+			var u:=a+roundi(sx*i)
+			var v:=b+roundi(sy*i)
+			if u>=0 and v>=0 and u<W and v<H:board.set_pixel(u,v,c)
 	else:
+		var u:=a-(w>>1)
+		var v:=b-(w>>1)
 		for i in n+1:
-			box(a+roundi(dx*i/float(n))-(w>>1),b+roundi(dy*i/float(n))-(w>>1),w,w,c)
+			board.fill_rect(Rect2i(u+roundi(sx*i),v+roundi(sy*i),w,w),c)
 
-func oval(x,y,rx,ry,c):
-	var h=maxi(1,roundi(ry))
+func oval(x:float,y:float,rx:float,ry:float,c:Color) -> void:
+	var h:=maxi(1,roundi(ry))
 	for k in range(-h,h+1):
-		var half=roundi(rx*sqrt(maxf(0.,1.-float(k*k)/(h*h))))
+		var half:=roundi(rx*sqrt(maxf(0.,1.-float(k*k)/(h*h))))
 		box(x-half,y+k,half*2+1,1,c)
 
-func disk(x,y,r,c):
+func disk(x:float,y:float,r:float,c:Color) -> void:
 	oval(x,y,r,r,c)
 
-func bit(x,y,r,c):
+func bit(x:float,y:float,r:int,c:Color) -> void:
 	for j in range(-r,r+1):
-		var p=r-absi(j)
+		var p:=r-absi(j)
 		box(x-p,y+j,p*2+1,1,c)
 
 func tri(x,y,w,h,c):
@@ -87,11 +96,21 @@ func msg(x,y,val,c=PAPER,size=1,align=0,gap=1):
 	var advance=(5+gap)*size
 	x=roundi(x-(ln.length()*advance-gap*size)*align*.5)
 	y=roundi(y)
-	for ch in ln:
-		for pt in printset.get(ch,printset["?"]):
-			if size==1:dot(x+pt.x,y+pt.y,c)
-			else:box(x+pt.x*size,y+pt.y*size,size,size,c)
-		x+=advance
+	var key=[ln,c,size,gap]
+	var img=stamps.get(key)
+	if img==null:
+		if ln.is_empty():return
+		img=Image.create(ln.length()*advance,7*size,false,Image.FORMAT_RGBA8)
+		img.fill(Color.TRANSPARENT)
+		var cursor=0
+		for ch in ln:
+			for pt in printset.get(ch,printset["?"]):
+				if size==1:img.set_pixel(cursor+pt.x,pt.y,c)
+				else:img.fill_rect(Rect2i(cursor+pt.x*size,pt.y*size,size,size),c)
+			cursor+=advance
+		if stamps.size()>=420:stamps.erase(stamps.keys()[0])
+		stamps[key]=img
+	board.blit_rect_mask(img,img,Rect2i(Vector2i.ZERO,img.get_size()),Vector2i(x,y))
 
 func title(x,y,val,s,col,sub,skew=1):
 	var count=val.length()

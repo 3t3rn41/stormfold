@@ -9,12 +9,21 @@ func footer(x,y,w,key,title,col,active=false,h=35):
 	var lead=x+17+key.length()*6
 	msg(lead+int((x+w-lead)/2)-1,y+int((h-7)/2),title,col if active else PAPER,1,1)
 
+var portraits={}
 func portrait(x,y,id):
-	colors(id)
-	facing=1 if id==0 else -1
-	fpos=Vector2(x,y)
-	blink=false
-	mask(0,0)
+	if not portraits.has(id):
+		var save=board
+		board=Image.create(64,56,false,Image.FORMAT_RGBA8)
+		board.fill(Color.TRANSPARENT)
+		colors(id)
+		facing=1 if id==0 else -1
+		fpos=Vector2(32,28)
+		blink=false
+		ear_flex=0
+		mask(0,0)
+		portraits[id]=board
+		board=save
+	board.blit_rect_mask(portraits[id],portraits[id],Rect2i(0,0,64,56),Vector2i(x-32,y-28))
 
 func banner_text(x,y,line,col):
 	var w=line.length()*6+21
@@ -117,10 +126,11 @@ func hud(s):
 	elif s.source=="TAPE":left+=" / FILM"
 	elif s.switched>=0:left+=" / YOUR TURN"
 	if s.phase in ["READY","BOUT"]:
-		banner_text(93,75,left,PAPER)
+		var high_air=maxi(d.team[0].y,d.team[1].y)>71
+		banner_text(93,295 if high_air else 75,left,PAPER)
 		var prompt="P  PAUSE    Q  DOCK" if s.source=="HANDS" else "X  TAKE OVER"
-		banner_text(542,75,prompt,AQUA)
-		if s.selected>=2:
+		if not high_air or not silent_status:banner_text(542,295 if high_air else 75,prompt,AQUA)
+		if s.selected>=2 and not high_air:
 			var status="CATCH TWICE / I  FLOOD" if s.selected==2 else "K  HIT THEIR GUARD TWICE"
 			banner_text(320,83,status,YOLK)
 			if s.rate==3:banner_text(320,102,"1/3 SPEED",PAPER)
@@ -128,25 +138,26 @@ func hud(s):
 func hit_flash(d):
 	for j in range(maxi(0,d.report.size()-4),d.report.size()):
 		var e=d.report[j]
-		var t=d.age-e.at
+		var t=d.live-e.stamp
 		if t>14 or t<0:continue
 		var col={"HIT":YOLK,"CATCH":AQUA,"COVER":MIST,"BREAK":PINK}[e.kind]
-		var x=e.x+(16 if e.dir==1 else -16)
-		var y=268-e.y
+		var x=e.world_x
+		var y=271-e.world_y
 		if e.kind=="CATCH":
 			for i in 4:
 				drop(x-23+i*11,y-13-(i%3)*11-t*2,3,AQUA)
 		for i in 11:
 			var a=Vector2.from_angle(TAU*i/11.0+.3)
-			var u=5+t*2
-			var v=u+int((15-t)*(.43+(i%3)*.44))
+			var u=7+t*2
+			var v=u+int((15-t)*(.34+(i%3)*.28))
 			pen(x+a.x*u,y+a.y*u,x+a.x*v,y+a.y*v,col,2 if t<7 else 1)
-		if t<=4:star(x,y,18-t*2,PAPER)
+		if t<=4:star(x,y,7-t,PAPER)
 	for i in 2:
 		if not d.pulse[i]:continue
 		var p=d.team[i]
 		var x=clampi(p.x-34*p.face,57,583)
-		var y=clampi(135-p.y-int((38-d.pulse[i])*.47),95,190)
+		var y=clampi(139-p.y-int((38-d.pulse[i])*.47),115,190)
+		if p.y>23:x=clampi(p.x-66*p.face,57,583)
 		banner_text(x,y,d.label[i],AQUA if i==0 else PEACH)
 
 func study(s):
@@ -156,7 +167,17 @@ func study(s):
 	if s.high and s.cursor>=22 and res=="WAIT":res="CLEAR"
 	banner_text(102,99,"W  TRY GUARD" if s.high else "W  TRY JUMP",PAPER)
 	banner_text(102,76,("W ON FRAME %02d" if s.high else "L ON FRAME %02d")%(s.offset+1),AQUA)
-	banner_text(320,71,"FRAME %02d / 43"%s.cursor,PAPER)
+	banner_text(102,122,"FRAME %02d / 43"%s.cursor,PAPER)
+	# Two independent scales: input frames include freeze, live steps count motion.
+	var state_tag="HOLD %d"%d.freeze if d.freeze else ("LIVE %02d"%d.live)
+	banner_text(539,99,state_tag,MIST)
+	var height=d.team[0].y
+	if s.high:
+		banner_text(539,122,"Y %03d   LIMIT 081"%height,AQUA if height>81 else PEACH)
+	else:
+		var age=d.team[0].t if d.team[0].act=="COVER" else 0
+		var win=age>0 and age<=5
+		banner_text(539,122,("OPEN %02d  /  05"%age) if age else "CLOSED",AQUA if win else PEACH)
 	banner_text(539,76,"ARC 19-22 / "+res,YOLK)
 	patch(10,274,619,40,AQUA)
 	msg(24,283,"HIGH" if s.high else "OPEN",AQUA)
@@ -220,7 +241,7 @@ var silent_status=false
 func render(s,silent=false):
 	silent_status=silent
 	world(s.selected>=2 or s.phase=="STUDY")
-	var k=s.total if s.phase in ["PORT","GUIDE","READY"] else s.d.age
+	var k=s.total if s.phase in ["PORT","GUIDE","READY"] else s.d.live
 	weather(k)
 	if s.phase=="GUIDE":
 		manual()
@@ -229,6 +250,7 @@ func render(s,silent=false):
 		oval(p.x,272,37-int(p.y*.13),4,NIGHT)
 		oval(p.x,273,27-int(p.y*.13),2,PINE)
 	for p in s.d.team:fighter(p,k)
+	for p in s.d.team:foot_spray(p,k)
 	if s.phase=="PORT":port(s)
 	else:
 		hit_flash(s.d)

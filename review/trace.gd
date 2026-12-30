@@ -9,12 +9,14 @@ func _init():
 	var seen=0
 	for j in 270:
 		var c=flow.d
-		if flow.phase=="BOUT" and c.age%3==0:
+		if flow.phase=="BOUT":
 			paint.world(true)
-			for p in c.team:paint.fighter(p,c.age)
+			for p in c.team:paint.fighter(p,c.live)
 			var pixels=paint.board.get_data()
 			paint.world(true)
-			for p in c.team:paint.cast_local(p,posmod(c.age,48))
+			for p in c.team:
+				paint.fpos=Vector2(p.x,271-p.y)
+				paint.cast_local(p,paint.pose(p,c.live),posmod(c.live,72))
 			if pixels!=paint.board.get_data():
 				var raw=paint.board.get_data()
 				var num=0
@@ -27,9 +29,22 @@ func _init():
 				return
 			seen+=1
 		flow.tick(0)
-	assert(seen>38)
-	assert(paint.pose_art.size()<=128)
+	assert(seen==125)
+	assert(paint.pose_art.size()<=156)
 	var t=Time.get_ticks_usec()
 	for j in 64:paint.render(flow)
 	print("RESULT PASS | atlas ",seen," matching layers | fixed frame us ",int((Time.get_ticks_usec()-t)/64))
+	flow=Play.new()
+	flow.choose(1)
+	flow.begin("TOUR")
+	var active=0
+	var elapsed=0
+	for j in 440:
+		flow.tick(0)
+		if flow.phase!="BOUT":continue
+		var u=Time.get_ticks_usec()
+		paint.render(flow)
+		elapsed+=Time.get_ticks_usec()-u
+		active+=1
+	print("BOUT ",active," frames | active average us ",int(elapsed/maxi(1,active)))
 	quit()

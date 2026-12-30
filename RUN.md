@@ -18,13 +18,15 @@ godot --headless --path . --quit-after 8
 godot --headless --path . --script res://review/verify.gd -- ../StormfoldRun
 python -B review/referee.py ../StormfoldRun/replay.csv
 godot --headless --path . --script res://review/trace.gd
+godot --headless --path . --script res://review/rig.gd -- ../StormfoldRun
 ```
 
 1. 首条应正常退出，能加载场景及本地依赖。对起始包可把路径换成 ../StormfoldStarter 再执行首条。
 2. 第二条从按键、触控、鼠标事件和固定步操作重走菜单、练习、对战、失焦、回放与接手。控制台应有 `failures 0` 和 `RESULT PASS | STORMFOLD | 3734 ticks | 23 plates | 34 input streams`。输出为新 replay.csv 和 23 张 PNG。无窗口画面来自与实际显示共用的合成函数，采集时没有操作系统的标题栏。
 3. 第三条只读 CSV，从双方按键重建整数位移、进攻、格挡、冻帧和结果。正常日志显示 68 次接触和 `12 faults rejected`。脚本会在内存里逐次改动原表的副本并还原，测试位置、血量、输入、资源和结算错值能否被发现。复算使用记录中的双方输入，对手策略由 Godot 端重放检查。只复核随包记录可运行 `python -B review/referee.py`。
-4. 第四条逐像素比较 42 个相同角色姿势的直接绘制与缓存合成。应见 `atlas 42 matching layers`。日志末的耗时随运行环境变化。
-5. 手动复核时依照 [Agent 表](review/AGENT.md) 打分。启动与判定使用结构化记录，视觉辨识和操作可用性由试玩再确认。
+4. 第四条逐像素比较 借雨训练中连续 125 个战斗步的双人直接绘制与分层合成。应见 `atlas 125 matching layers`。日志末的耗时随运行环境变化。
+5. 第五条应见 `PASS | JOINTS`。脚本重新执行五组输入、往返移步、起跳和四种演示。在 4,030 个角色姿态中对照命中点、格挡前缘、四肢长度和停顿状态。输出目录中的 bones.csv 使用逻辑像素。foot1、foot2 是世界横坐标，height1、height2 为相对脚底的抬高量。shoulder 到 hit 的各组坐标以角色为原点，朝前和朝下为正。drift 只统计 GAIT 匀步中同一只脚连续落地的 63 对样本，hits 对应这里的 45 次出招接触。前述 68 次接触属于不同的验证轨迹。
+6. 手动复核时依照 [Agent 表](review/AGENT.md) 打分。启动与判定使用结构化记录，视觉辨识和操作可用性由试玩再确认。
 
 ## 输出字段
 
